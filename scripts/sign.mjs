@@ -5,6 +5,7 @@ const key = process.env.NEBB_LOOPS_SIGNING_KEY;
 if (!key) throw new Error('NEBB_LOOPS_SIGNING_KEY is required');
 const bytes = await readFile(new URL('../dist/nebb-official-pack.json', import.meta.url));
 const document = {
+  algorithm: 'ed25519',
   keyId: 'nebb-official-2026-01',
   sha256: createHash('sha256').update(bytes).digest('hex'),
   signature: sign(null, bytes, key).toString('base64'),
