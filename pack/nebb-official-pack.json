@@ -1,8 +1,8 @@
 {
   "documentVersion": "0.1.0",
   "packageId": "nebb-ai/nebb-loops",
-  "releaseSequence": 1,
-  "releaseVersion": "1.0.0",
+  "releaseSequence": 2,
+  "releaseVersion": "1.0.1",
   "minimumAppVersion": "0.1.0",
   "defaultLoopKey": "default-software-loop",
   "agents": [
