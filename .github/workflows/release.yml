@@ -1,0 +1,56 @@
+name: Release Official Pack
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - pack/nebb-official-pack.json
+      - schemas/official-pack.schema.json
+      - scripts/**
+      - package.json
+      - package-lock.json
+      - .github/workflows/release.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: official-pack-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: official-release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Sign exact Pack bytes
+        env:
+          NEBB_LOOPS_SIGNING_KEY: ${{ secrets.NEBB_LOOPS_SIGNING_KEY }}
+        run: npm run sign
+      - run: npm run verify
+      - name: Publish immutable release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(node -p "JSON.parse(require('fs').readFileSync('dist/nebb-official-pack.json')).releaseVersion")"
+          sequence="$(node -p "JSON.parse(require('fs').readFileSync('dist/nebb-official-pack.json')).releaseSequence")"
+          tag="v${version}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists; versions and sequences are immutable." >&2
+            exit 1
+          fi
+          gh release create "$tag" \
+            dist/nebb-official-pack.json#nebb-official-pack.json \
+            dist/nebb-official-pack.sig#nebb-official-pack.sig \
+            --target "${GITHUB_SHA}" \
+            --title "Nebb Official Pack ${version}" \
+            --notes "Official Pack release sequence ${sequence}."

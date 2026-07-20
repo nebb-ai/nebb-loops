@@ -1,0 +1,17 @@
+{
+  "name": "@nebb-ai/official-loops",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "validate": "node scripts/validate.mjs",
+    "test": "npm run build && npm run validate",
+    "sign": "node scripts/sign.mjs",
+    "verify": "node scripts/verify.mjs"
+  },
+  "devDependencies": {
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1"
+  }
+}
