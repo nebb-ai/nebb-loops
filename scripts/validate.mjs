@@ -49,7 +49,13 @@ try {
 if (previous && packText !== `${JSON.stringify(previous, null, 2)}\n`) {
   if (pack.releaseSequence <= previous.releaseSequence) throw new Error('releaseSequence must increase for every Pack change');
   const semver = (value) => value.split('.').map(Number);
-  const compare = (left, right) => left.find((part, index) => part !== right[index]) ?? 0;
+  const compare = (left, right) => {
+    for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+      const difference = (left[index] ?? 0) - (right[index] ?? 0);
+      if (difference !== 0) return difference;
+    }
+    return 0;
+  };
   if (compare(semver(pack.releaseVersion), semver(previous.releaseVersion)) <= 0) throw new Error('releaseVersion must increase for every Pack change');
   const priorVersions = new Map([
     ...previous.agents.map((item) => [`agent:${item.agentKey}`, item]),
