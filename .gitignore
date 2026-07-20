@@ -2,3 +2,4 @@ node_modules/
 dist/
 *.pem
 *.key
+!keys/*.pem
