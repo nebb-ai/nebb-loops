@@ -1,0 +1,106 @@
+name: Promote Publisher Pack
+run-name: Promote ${{ github.event.client_payload.branch }}@${{ github.event.client_payload.commit_sha }}
+
+on:
+  repository_dispatch:
+    types: [official-pack-publish]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: official-pack-promotion
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    environment: official-release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.client_payload.commit_sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Verify publisher branch shape
+        env:
+          PUBLISHER_BRANCH: ${{ github.event.client_payload.branch }}
+          EXPECTED_COMMIT: ${{ github.event.client_payload.commit_sha }}
+          EXPECTED_BASE: ${{ github.event.client_payload.base_commit_sha }}
+          EXPECTED_DIGEST: ${{ github.event.client_payload.digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$PUBLISHER_BRANCH" == official-publisher/* ]] || {
+            echo "invalid Publisher branch" >&2
+            exit 1
+          }
+          test "$(git rev-parse HEAD)" = "$EXPECTED_COMMIT" || {
+            echo "checked out commit does not match the Publisher request" >&2
+            exit 1
+          }
+          git fetch origin main --no-tags
+          base_sha="$(git rev-parse HEAD^)"
+          main_sha="$(git rev-parse origin/main)"
+          test "$base_sha" = "$EXPECTED_BASE" || {
+            echo "Publisher base SHA does not match the commit parent" >&2
+            exit 1
+          }
+          test "$base_sha" = "$main_sha" || {
+            echo "main moved after the Publisher preview" >&2
+            exit 1
+          }
+          test "$(git rev-list --count origin/main..HEAD)" = "1" || {
+            echo "publisher branch must contain exactly one commit" >&2
+            exit 1
+          }
+          changed="$(git diff --name-only origin/main...HEAD)"
+          test "$changed" = "pack/nebb-official-pack.json" || {
+            echo "publisher branch may change only pack/nebb-official-pack.json" >&2
+            exit 1
+          }
+          test "$(sha256sum pack/nebb-official-pack.json | cut -d' ' -f1)" = "$EXPECTED_DIGEST" || {
+            echo "Pack digest does not match the Publisher preview" >&2
+            exit 1
+          }
+      - run: npm ci
+      - run: npm test
+      - run: npm audit --audit-level high
+      - name: Create promotion token
+        id: promotion-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.NEBB_OFFICIAL_PUBLISHER_APP_ID }}
+          private-key: ${{ secrets.NEBB_OFFICIAL_PUBLISHER_PRIVATE_KEY }}
+          owner: nebb-ai
+          repositories: nebb-loops
+      - name: Verify actor is a repository administrator
+        env:
+          GH_TOKEN: ${{ steps.promotion-token.outputs.token }}
+          PUBLISHER_ACTOR: ${{ github.actor }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          permission="$(gh api "repos/nebb-ai/nebb-loops/collaborators/${PUBLISHER_ACTOR}/permission" --jq .permission)"
+          test "$permission" = "admin" || {
+            echo "Publisher actor must be a repository administrator" >&2
+            exit 1
+          }
+      - name: Fast-forward main and remove publisher branch
+        env:
+          PROMOTION_TOKEN: ${{ steps.promotion-token.outputs.token }}
+          PUBLISHER_BRANCH: ${{ github.event.client_payload.branch }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main --no-tags
+          test "$(git rev-parse HEAD^)" = "$(git rev-parse origin/main)" || {
+            echo "main moved during validation; refusing to rebase" >&2
+            exit 1
+          }
+          git remote set-url origin "https://x-access-token:${PROMOTION_TOKEN}@github.com/nebb-ai/nebb-loops.git"
+          git push origin HEAD:main
+          git push origin --delete "$PUBLISHER_BRANCH"

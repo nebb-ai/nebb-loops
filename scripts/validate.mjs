@@ -16,6 +16,10 @@ const unique = (values, label) => {
 };
 unique(pack.agents.map((agent) => agent.agentKey), 'agentKey');
 unique(pack.loops.map((loop) => loop.loopKey), 'loopKey');
+unique([
+  ...pack.agents.map((agent) => agent.agentKey),
+  ...pack.loops.map((loop) => loop.loopKey),
+], 'Official resource key');
 if (pack.loops.filter((loop) => loop.loopKey === pack.defaultLoopKey).length !== 1) {
   throw new Error('defaultLoopKey must identify exactly one Loop');
 }
@@ -47,7 +51,7 @@ try {
   previous = undefined;
 }
 if (previous && packText !== `${JSON.stringify(previous, null, 2)}\n`) {
-  if (pack.releaseSequence <= previous.releaseSequence) throw new Error('releaseSequence must increase for every Pack change');
+  if (pack.releaseSequence !== previous.releaseSequence + 1) throw new Error('releaseSequence must increase by exactly one for every Pack change');
   const semver = (value) => value.split('.').map(Number);
   const compare = (left, right) => {
     for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
@@ -56,7 +60,9 @@ if (previous && packText !== `${JSON.stringify(previous, null, 2)}\n`) {
     }
     return 0;
   };
-  if (compare(semver(pack.releaseVersion), semver(previous.releaseVersion)) <= 0) throw new Error('releaseVersion must increase for every Pack change');
+  const priorSemver = semver(previous.releaseVersion);
+  const expectedSemver = [priorSemver[0], priorSemver[1], priorSemver[2] + 1];
+  if (compare(semver(pack.releaseVersion), expectedSemver) !== 0) throw new Error('releaseVersion must increase by exactly one patch version');
   const priorVersions = new Map([
     ...previous.agents.map((item) => [`agent:${item.agentKey}`, item]),
     ...previous.loops.map((item) => [`loop:${item.loopKey}`, item]),
@@ -64,8 +70,17 @@ if (previous && packText !== `${JSON.stringify(previous, null, 2)}\n`) {
   for (const [kind, items, keyName] of [['agent', pack.agents, 'agentKey'], ['loop', pack.loops, 'loopKey']]) {
     for (const item of items) {
       const prior = priorVersions.get(`${kind}:${item[keyName]}`);
-      if (prior && JSON.stringify(item) !== JSON.stringify(prior) && item.contentVersion <= prior.contentVersion) {
-        throw new Error(`${kind} ${item[keyName]} contentVersion must increase when content changes`);
+      if (!prior && item.contentVersion !== 1) throw new Error(`new ${kind} ${item[keyName]} contentVersion must be 1`);
+      if (prior) {
+        const { contentVersion: currentVersion, ...currentContent } = item;
+        const { contentVersion: priorVersion, ...priorContent } = prior;
+        const contentChanged = JSON.stringify(currentContent) !== JSON.stringify(priorContent);
+        if (contentChanged && currentVersion !== priorVersion + 1) {
+          throw new Error(`${kind} ${item[keyName]} contentVersion must increase by exactly one when content changes`);
+        }
+        if (!contentChanged && currentVersion !== priorVersion) {
+          throw new Error(`${kind} ${item[keyName]} contentVersion must not change when content is unchanged`);
+        }
       }
     }
   }
